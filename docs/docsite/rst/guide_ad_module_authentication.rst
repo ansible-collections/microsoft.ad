@@ -73,7 +73,6 @@ The final option is to specify the username and password as module options. This
         domain_password: '{{ ansible_password }}'
 
     - name: Use domain_credentials
-      microsoft.ad.user:
         name: MyUser
         state: present
         domain_credentials:
