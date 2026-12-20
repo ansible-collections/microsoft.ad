@@ -82,6 +82,7 @@
       Guid: "{{ test_gpo_guid }}"
     script: |
       param([guid]$Guid)
+      {{ import_group_policy }}
       $Ansible.Changed = $false
       $Ansible.Result = @{}
       foreach ($name in 'Number', 'Text', 'Paths', 'Data', 'Long', 'Expand') {

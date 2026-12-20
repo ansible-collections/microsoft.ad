@@ -11,6 +11,11 @@
 
 - name: Set test names
   ansible.builtin.set_fact:
+    # Load GroupPolicy directly so that PowerShell 7 preserves nested link properties.
+    import_group_policy: |
+      $importParams = @{ Name = 'GroupPolicy'; ErrorAction = 'Stop' }
+      if ($PSVersionTable.PSVersion.Major -ge 6) { $importParams.SkipEditionCheck = $true }
+      Import-Module @importParams
     test_target: "{{ _fixture.result.domain }}"
     gpo_name: "{{ _fixture.result.prefix }}"
     test_ou: "OU={{ _fixture.result.prefix }},{{ _fixture.result.domain }}"
@@ -92,6 +97,7 @@
           Prefix: "{{ gpo_name }}"
         script: |
           param([string]$Prefix)
+          {{ import_group_policy }}
           Get-GPO -All | Where-Object {
               $_.DisplayName -in @($Prefix, "$Prefix-other", "$Prefix-renamed")
           } | ForEach-Object { Remove-GPO -Guid $_.Id -Confirm:$false }

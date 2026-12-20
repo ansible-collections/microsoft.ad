@@ -14,10 +14,10 @@
 
 - name: Verify link was not actually created in check mode
   ansible.windows.win_powershell:
+    error_action: stop
     script: |
-      $importParams = @{ Name = 'GroupPolicy'; ErrorAction = 'Stop' }
-      if ($PSVersionTable.PSVersion -ge [version]'6.0') { $importParams.SkipEditionCheck = $true }
-      Import-Module @importParams
+      {{ import_group_policy }}
+      $Ansible.Changed = $false
       $links = (Get-GPInheritance -Target '{{ test_target }}').GpoLinks
       $found = $links | Where-Object { "$($_.GpoId)" -eq '{{ test_gpo_guid }}' }
       $Ansible.Result = ($null -ne $found)
@@ -145,10 +145,10 @@
 
 - name: Verify link still exists after remove check mode
   ansible.windows.win_powershell:
+    error_action: stop
     script: |
-      $importParams = @{ Name = 'GroupPolicy'; ErrorAction = 'Stop' }
-      if ($PSVersionTable.PSVersion -ge [version]'6.0') { $importParams.SkipEditionCheck = $true }
-      Import-Module @importParams
+      {{ import_group_policy }}
+      $Ansible.Changed = $false
       $links = (Get-GPInheritance -Target '{{ test_target }}').GpoLinks
       $found = $links | Where-Object { "$($_.GpoId)" -eq '{{ test_gpo_guid }}' }
       $Ansible.Result = ($null -ne $found)
@@ -203,9 +203,17 @@
 
 - name: Check link order independently
   ansible.windows.win_powershell:
+    error_action: stop
     script: |
       $Ansible.Changed = $false
-      $Ansible.Result = (Get-GPInheritance -Target '{{ test_ou }}').GpoLinks[0].GpoId.ToString()
+      {{ import_group_policy }}
+      $links = (Get-GPInheritance -Target '{{ test_ou }}').GpoLinks
+      $Ansible.Result = @(
+          foreach ($link in $links | Sort-Object Order) {
+              if (-not $link.GpoId) { throw 'Get-GPInheritance returned a link without a GPO identifier.' }
+              $link.GpoId.ToString()
+          }
+      )
   register: _actual
 
 - name: Verify link order
@@ -213,7 +221,7 @@
     that:
       - _links is changed
       - _reorder is changed
-      - _actual.result | lower == test_gpo_guid | lower
+      - _actual.result | map('lower') | list == [test_gpo_guid | lower, _other.guid | lower]
 
 - name: Unlink policies before configuration
   microsoft.ad.gpo_link:

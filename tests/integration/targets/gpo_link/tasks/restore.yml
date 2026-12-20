@@ -19,7 +19,9 @@
 
 - name: Read the value after the preview
   ansible.windows.win_powershell:
+    error_action: stop
     script: |
+      {{ import_group_policy }}
       $Ansible.Changed = $false
       $Ansible.Result = (Get-GPRegistryValue -Guid '{{ test_gpo_guid }}' -Key 'HKLM\Software\Policies\AnsibleTest' -ValueName Number).Value
   register: _before
@@ -34,7 +36,9 @@
 
 - name: Read the restored value
   ansible.windows.win_powershell:
+    error_action: stop
     script: |
+      {{ import_group_policy }}
       $Ansible.Changed = $false
       $Ansible.Result = (Get-GPRegistryValue -Guid '{{ test_gpo_guid }}' -Key 'HKLM\Software\Policies\AnsibleTest' -ValueName Number).Value
   register: _after
