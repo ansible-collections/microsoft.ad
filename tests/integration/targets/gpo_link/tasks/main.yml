@@ -1,231 +1,118 @@
 ---
-
-- name: Create test GPO for link tests
+- name: Get the domain and a unique test name
   ansible.windows.win_powershell:
     script: |
-      Import-Module GroupPolicy
-      $existing = Get-GPO -Name 'AnsibleTestGPO' -ErrorAction SilentlyContinue
-      if (-not $existing) {
-          $gpo = New-GPO -Name 'AnsibleTestGPO' -Comment 'Integration test GPO'
-          $Ansible.Result = $gpo.Id.ToString()
+      $Ansible.Changed = $false
+      $Ansible.Result = @{
+          domain = (Get-ADDomain).DistinguishedName
+          prefix = 'GP' + [guid]::NewGuid().ToString('N').Substring(0, 12)
       }
-      else {
-          $Ansible.Result = $existing.Id.ToString()
-      }
-  register: _test_gpo
+  register: _fixture
 
-- name: Set test GPO GUID fact
+- name: Set test names
   ansible.builtin.set_fact:
-    test_gpo_guid: "{{ _test_gpo.result }}"
+    test_target: "{{ _fixture.result.domain }}"
+    gpo_name: "{{ _fixture.result.prefix }}"
+    test_ou: "OU={{ _fixture.result.prefix }},{{ _fixture.result.domain }}"
 
-- name: Get domain DN for target
-  ansible.windows.win_powershell:
-    script: |
-      $Ansible.Result = (Get-ADDomain).DistinguishedName
-  register: _domain_dn
-
-- name: Set domain DN fact
-  ansible.builtin.set_fact:
-    test_target: "{{ _domain_dn.result }}"
-
-- name: Test gpo module
+- name: Test Group Policy management
   block:
-    - name: Create GPO link - check mode
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        state: present
-      register: _create_check
+    - name: Create temporary backup directory
+      ansible.windows.win_tempfile:
+        state: directory
+      register: _directory
+
+    - name: Create test OU
+      microsoft.ad.ou:
+        name: "{{ gpo_name }}"
+        path: "{{ test_target }}"
+        protect_from_deletion: false
+
+    - name: Create test security group
+      microsoft.ad.group:
+        name: "{{ gpo_name }}"
+        scope: global
+        path: "{{ test_ou }}"
+
+    - name: Predict creation
+      microsoft.ad.group_policy_object:
+        name: "{{ gpo_name }}"
       check_mode: true
+      diff: true
+      register: _preview
 
-    - name: Assert create check mode reports changed
+    - name: Check that the policy is still absent
+      microsoft.ad.group_policy_object_info:
+        name: "{{ gpo_name }}"
+      register: _missing
+
+    - name: Create an empty test policy
+      microsoft.ad.group_policy_object:
+        name: "{{ gpo_name }}"
+      register: _policy
+
+    - name: Repeat creation
+      microsoft.ad.group_policy_object:
+        name: "{{ gpo_name }}"
+      register: _repeat
+
+    - name: Verify creation
       ansible.builtin.assert:
         that:
-          - _create_check is changed
+          - _preview is changed
+          - _preview.guid == '00000000-0000-0000-0000-000000000000'
+          - _preview.diff.after.name == gpo_name
+          - _missing.group_policy_objects == []
+          - _policy is changed
+          - _policy.guid | length == 36
+          - _repeat is not changed
 
-    - name: Verify link was not actually created in check mode
-      ansible.windows.win_powershell:
-        script: |
-          $importParams = @{ Name = 'GroupPolicy'; ErrorAction = 'Stop' }
-          if ($PSVersionTable.PSVersion -ge [version]'6.0') { $importParams.SkipEditionCheck = $true }
-          Import-Module @importParams
-          $links = (Get-GPInheritance -Target '{{ test_target }}').GpoLinks
-          $found = $links | Where-Object { "$($_.GpoId)" -eq '{{ test_gpo_guid }}' }
-          $Ansible.Result = ($null -ne $found)
-      register: _check_mode_verify
+    - name: Save the policy identifier
+      ansible.builtin.set_fact:
+        test_gpo_guid: "{{ _policy.guid }}"
 
-    - name: Assert link does not exist after check mode
-      ansible.builtin.assert:
-        that:
-          - not _check_mode_verify.result
+    - name: Create a second policy for ordering and restore checks
+      microsoft.ad.group_policy_object:
+        name: "{{ gpo_name }}-other"
+      register: _other
 
-    - name: Create GPO link
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        state: present
-      register: _create
-
-    - name: Assert link was created
-      ansible.builtin.assert:
-        that:
-          - _create is changed
-
-    - name: Create GPO link again (idempotency)
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        state: present
-      register: _create_idem
-
-    - name: Assert no change on idempotent run
-      ansible.builtin.assert:
-        that:
-          - _create_idem is not changed
-
-    - name: Disable GPO link
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        enabled: false
-        state: present
-      register: _disable
-
-    - name: Assert disable reported changed
-      ansible.builtin.assert:
-        that:
-          - _disable is changed
-
-    - name: Disable GPO link again (idempotency)
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        enabled: false
-        state: present
-      register: _disable_idem
-
-    - name: Assert no change on idempotent disable
-      ansible.builtin.assert:
-        that:
-          - _disable_idem is not changed
-
-    - name: Re-enable GPO link
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        enabled: true
-        state: present
-      register: _enable
-
-    - name: Assert re-enable reported changed
-      ansible.builtin.assert:
-        that:
-          - _enable is changed
-
-    - name: Enforce GPO link
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        enforced: true
-        state: present
-      register: _enforce
-
-    - name: Assert enforce reported changed
-      ansible.builtin.assert:
-        that:
-          - _enforce is changed
-
-    - name: Enforce GPO link again (idempotency)
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        enforced: true
-        state: present
-      register: _enforce_idem
-
-    - name: Assert no change on idempotent enforce
-      ansible.builtin.assert:
-        that:
-          - _enforce_idem is not changed
-
-    - name: Update link using GUID
-      microsoft.ad.gpo_link:
-        guid: "{{ test_gpo_guid }}"
-        target: "{{ test_target }}"
-        enforced: false
-        state: present
-      register: _guid_update
-
-    - name: Assert GUID update reported changed
-      ansible.builtin.assert:
-        that:
-          - _guid_update is changed
-
-    - name: Remove GPO link - check mode
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        state: absent
-      register: _remove_check
-      check_mode: true
-
-    - name: Assert remove check mode reports changed
-      ansible.builtin.assert:
-        that:
-          - _remove_check is changed
-
-    - name: Verify link still exists after remove check mode
-      ansible.windows.win_powershell:
-        script: |
-          $importParams = @{ Name = 'GroupPolicy'; ErrorAction = 'Stop' }
-          if ($PSVersionTable.PSVersion -ge [version]'6.0') { $importParams.SkipEditionCheck = $true }
-          Import-Module @importParams
-          $links = (Get-GPInheritance -Target '{{ test_target }}').GpoLinks
-          $found = $links | Where-Object { "$($_.GpoId)" -eq '{{ test_gpo_guid }}' }
-          $Ansible.Result = ($null -ne $found)
-      register: _remove_check_verify
-
-    - name: Assert link still exists after remove check mode
-      ansible.builtin.assert:
-        that:
-          - _remove_check_verify.result
-
-    - name: Remove GPO link
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        state: absent
-      register: _remove
-
-    - name: Assert remove reported changed
-      ansible.builtin.assert:
-        that:
-          - _remove is changed
-
-    - name: Remove GPO link again (idempotency)
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        state: absent
-      register: _remove_idem
-
-    - name: Assert no change on idempotent remove
-      ansible.builtin.assert:
-        that:
-          - _remove_idem is not changed
+    - ansible.builtin.import_tasks: gpo_link.yml
+    - ansible.builtin.import_tasks: group_policy_object.yml
+    - ansible.builtin.import_tasks: group_policy_object_info.yml
+    - ansible.builtin.import_tasks: gpo_backup.yml
+    - ansible.builtin.import_tasks: gpo_backup_info.yml
+    - ansible.builtin.import_tasks: restore.yml
+    - ansible.builtin.import_tasks: remove.yml
 
   always:
-    - name: Cleanup - remove GPO link if it exists
-      microsoft.ad.gpo_link:
-        name: AnsibleTestGPO
-        target: "{{ test_target }}"
-        state: absent
-
-    - name: Cleanup - remove test GPO
+    - name: Remove test policies and their links independently
       ansible.windows.win_powershell:
+        error_action: stop
+        parameters:
+          Prefix: "{{ gpo_name }}"
         script: |
-          Import-Module GroupPolicy
-          $gpo = Get-GPO -Name 'AnsibleTestGPO' -ErrorAction SilentlyContinue
-          if ($gpo) {
-              Remove-GPO -Guid $gpo.Id -Confirm:$false
-          }
+          param([string]$Prefix)
+          Get-GPO -All | Where-Object {
+              $_.DisplayName -in @($Prefix, "$Prefix-other", "$Prefix-renamed")
+          } | ForEach-Object { Remove-GPO -Guid $_.Id -Confirm:$false }
+      register: _cleanup
+      ignore_errors: true
+
+    - name: Remove the test OU and its group
+      microsoft.ad.ou:
+        identity: "{{ test_ou }}"
+        state: absent
+      register: _ou_cleanup
+      ignore_errors: true
+
+    - name: Remove backup files
+      ansible.windows.win_file:
+        path: "{{ _directory.path }}"
+        state: absent
+      when: _directory.path is defined
+
+    - name: Verify cleanup
+      ansible.builtin.assert:
+        that:
+          - _cleanup is succeeded
+          - _ou_cleanup is succeeded

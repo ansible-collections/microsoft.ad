@@ -1,0 +1,132 @@
+# Copyright (c) 2026 Ansible Project
+# GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+
+DOCUMENTATION:
+  module: group_policy_object
+  short_description: Manage Active Directory Group Policy Objects
+  version_added: 1.13.0
+  description:
+    - Manage Active Directory Group Policy Objects (GPOs).
+  options:
+    name:
+      description:
+        - The display name of the GPO. Specify O(name) to create a GPO.
+        - To rename an existing GPO, specify its O(guid) and the new O(name).
+        - If only the letter case differs, the module keeps the existing display name.
+      type: str
+    guid:
+      description:
+        - The unique identifier of an existing GPO.
+        - If you specify both O(guid) and O(name), the module uses O(guid) to find the GPO.
+      type: str
+    state:
+      description:
+        - Use V(present) to create or update a GPO. Creation requires permission to create GPOs in the domain.
+        - For V(absent), specify exactly one of O(name) and O(guid). The account needs permission to delete the GPO.
+        - Deleting a GPO can remove its links. The account needs permission to manage links on the affected containers.
+        - Use M(microsoft.ad.gpo_link) to manage individual links.
+      type: str
+      default: present
+      choices: [present, absent]
+    description:
+      description: The comment for the GPO. Use an empty string to clear the comment.
+      type: str
+    status:
+      description: The policy sections to enable or disable.
+      type: str
+      choices: [all_enabled, all_disabled, user_disabled, computer_disabled]
+    registry_values:
+      description: The registry policy values to process. The module preserves other values. Each present value requires a type and data.
+      type: list
+      elements: dict
+      suboptions:
+        key:
+          description: The registry key with the C(HKLM) or C(HKCU) prefix.
+          type: str
+          required: true
+        value_name:
+          description: The name of the registry value.
+          type: str
+          required: true
+        type:
+          description: The registry data type.
+          type: str
+          choices: [string, expandstring, dword, qword, binary, multistring]
+        value:
+          description:
+            - Use a string for V(string) and V(expandstring).
+            - Use a signed 32-bit integer for V(dword) and a signed 64-bit integer for V(qword).
+            - Use a list of integers from 0 to 255 for V(binary) and a list of strings for V(multistring).
+          type: raw
+        state:
+          description: Set the value or remove its policy setting.
+          type: str
+          default: present
+          choices: [present, absent]
+    permissions:
+      description:
+        - The explicit permissions to manage. The module preserves other permissions.
+        - Changes require C(Modify security). The module cannot replace denied, custom, or inherited permissions.
+      type: list
+      elements: dict
+      suboptions:
+        name:
+          description:
+            - The account name of the trustee.
+            - For computer accounts, you can include or omit the trailing C($).
+          type: str
+          required: true
+        type:
+          description: The type of the trustee.
+          type: str
+          required: true
+          choices: [user, group, computer]
+        level:
+          description: The permission to assign. Use V(none) to remove the explicit permission.
+          type: str
+          required: true
+          choices: [read, apply, edit, edit_delete_modify_security, none]
+  notes:
+    - The account needs read access to existing GPOs. You can delegate the permissions for each operation.
+    - Changes to policy settings require C(Edit settings).
+  extends_documentation_fragment:
+    - microsoft.ad.group_policy
+    - microsoft.ad.group_policy.server
+    - ansible.builtin.action_common_attributes
+  attributes:
+    diff_mode:
+      support: full
+    platform:
+      platforms:
+        - windows
+  seealso:
+    - module: microsoft.ad.gpo_backup_info
+    - module: microsoft.ad.gpo_backup
+    - module: microsoft.ad.group_policy_object_info
+  author:
+    - Ron Gershburg (@rgershbu)
+
+EXAMPLES: |
+  - name: Manage Active Directory Group Policy Objects
+    microsoft.ad.group_policy_object:
+      name: Workstations
+      registry_values:
+        - key: 'HKLM\Software\Policies\Example'
+          value_name: Enabled
+          type: dword
+          value: 1
+      permissions:
+        - name: PolicyEditors
+          type: group
+          level: edit
+
+  - name: Remove a policy
+    microsoft.ad.group_policy_object:
+      name: OldPolicy
+      state: absent
+
+RETURN:
+  guid:
+    description: The GPO identifier. Check mode returns an all-zero GUID for a new GPO.
+    type: str
+    returned: when the GPO exists or the module creates or predicts a new GPO

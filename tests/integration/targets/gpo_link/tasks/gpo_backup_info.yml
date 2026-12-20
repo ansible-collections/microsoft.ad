@@ -1,0 +1,37 @@
+---
+- name: List test backups
+  microsoft.ad.gpo_backup_info:
+    path: "{{ _directory.path }}"
+    guid: "{{ test_gpo_guid }}"
+  register: _versions
+
+- name: Select the first backup
+  microsoft.ad.gpo_backup_info:
+    path: "{{ _directory.path }}"
+    backup_id: "{{ _first.backup_id }}"
+  check_mode: true
+  register: _selected
+
+- name: Select an unrelated GPO
+  microsoft.ad.gpo_backup_info:
+    path: "{{ _directory.path }}"
+    name: "{{ gpo_name }}-other"
+  register: _unrelated
+
+- name: Verify backup metadata
+  ansible.builtin.assert:
+    that:
+      - _versions is not changed
+      - _selected is not changed
+      - _versions.backups | length == 2
+      - _versions.backups[0].creation_time >= _versions.backups[1].creation_time
+      - _selected.backups | length == 1
+      - _selected.backups[0].comment == 'Original'
+      - _selected.backups[0].guid == test_gpo_guid
+      - _unrelated.backups == []
+
+- name: Reject a missing directory
+  microsoft.ad.gpo_backup_info:
+    path: '{{ _directory.path }}\missing'
+  register: _invalid
+  failed_when: "'does not exist' not in _invalid.msg | default('')"
