@@ -5,7 +5,10 @@ __metaclass__ = type
 import os
 import os.path
 
-from ansible.utils.collection_loader._collection_finder import _AnsibleCollectionFinder
+try:
+    from ansible.module_utils._internal._collection_loader._collection_finder import _AnsibleCollectionFinder
+except ModuleNotFoundError:
+    from ansible.utils.collection_loader._collection_finder import _AnsibleCollectionFinder
 
 
 ANSIBLE_COLLECTIONS_PATH = os.path.abspath(os.path.join(__file__, '..', '..', '..', '..', '..'))
