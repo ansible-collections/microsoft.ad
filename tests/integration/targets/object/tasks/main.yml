@@ -162,3 +162,94 @@
       name: '{{ object_name }}'
       identity: '{{ object_identity | default(omit) }}'
       state: absent
+
+- name: Test security descriptor updates on a computer
+  vars:
+    computer_path: 'CN=Computers,{{ setup_domain_info.output[0].defaultNamingContext }}'
+    owner: "{{ 'LA' if original.objects[0].nTSecurityDescriptor.startswith('O:DA') else 'DA' }}"
+    descriptor:
+      type: security_descriptor
+      value: 'O:{{ owner }}G:DUD:AIS:AI'
+  block:
+  - name: Create a temporary computer
+    object:
+      name: AnsibleSD262
+      path: '{{ computer_path }}'
+      type: computer
+    register: computer
+
+  - name: Read the original security descriptor
+    object_info:
+      identity: '{{ computer.object_guid }}'
+      properties: [nTSecurityDescriptor]
+    register: original
+
+  - name: Reject invalid security descriptors before a rename
+    object:
+      identity: '{{ computer.object_guid }}'
+      name: AnsibleSD262New
+      type: computer
+      attributes:
+        set:
+          nTSecurityDescriptor: '{{ item.input }}'
+    loop:
+    - input: {type: security_descriptor, value: invalid}
+      error: Invalid nTSecurityDescriptor SDDL
+    - input: {type: security_descriptor, value: 'O:DA', extra: true}
+      error: "must contain only the 'type' and 'value' keys"
+    register: invalid_descriptor
+    failed_when: invalid_descriptor is changed or item.error not in invalid_descriptor.msg
+
+  - name: Check the security descriptor update
+    object: &update_descriptor
+      identity: '{{ computer.object_guid }}'
+      type: computer
+      attributes:
+        set:
+          nTSecurityDescriptor: '{{ descriptor }}'
+    check_mode: true
+    diff: true
+    register: check_descriptor
+
+  - name: Read the security descriptor after check mode
+    object_info:
+      identity: '{{ computer.object_guid }}'
+      properties: [nTSecurityDescriptor]
+    register: after_check
+
+  - name: Verify the predicted change and the original descriptor
+    assert:
+      that:
+      - computer is changed
+      - after_check.objects[0].DistinguishedName == original.objects[0].DistinguishedName
+      - check_descriptor is changed
+      - check_descriptor.diff.before.attributes.nTSecurityDescriptor != check_descriptor.diff.after.attributes.nTSecurityDescriptor
+      - after_check.objects[0].nTSecurityDescriptor == original.objects[0].nTSecurityDescriptor
+
+  - name: Update the security descriptor
+    object: *update_descriptor
+    register: update_descriptor
+
+  - name: Read the stored security descriptor
+    object_info:
+      identity: '{{ computer.object_guid }}'
+      properties: [nTSecurityDescriptor]
+    register: updated
+
+  - name: Repeat the security descriptor update
+    object: *update_descriptor
+    register: repeat_descriptor
+
+  - name: Verify the stored owner and idempotency
+    assert:
+      that:
+      - update_descriptor is changed
+      - updated.objects[0].nTSecurityDescriptor.startswith('O:' ~ owner ~ 'G:DU')
+      - repeat_descriptor is not changed
+
+  always:
+  - name: Remove the temporary computer
+    object:
+      identity: '{{ computer.object_guid }}'
+      state: absent
+    when: computer is changed

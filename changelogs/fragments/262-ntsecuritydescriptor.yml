@@ -1,0 +1,4 @@
+bugfixes:
+  - >-
+    Fixed updates to C(attributes.set.nTSecurityDescriptor) that reported a change but left the security descriptor unchanged
+    (https://github.com/ansible-collections/microsoft.ad/issues/262).
