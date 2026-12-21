@@ -25,10 +25,10 @@ function Initialize-GroupPolicy {
 .SYNOPSIS
 Find a GPO by name or GUID, or list all policies.
 #>
-function Get-AnsiblePolicy {
+function Get-PolicyObject {
     param($Connection, $Name, $Guid)
 
-    if (($null -ne $Name -and -not $Name) -or ($null -ne $Guid -and -not $Guid)) {
+    if ($Name -eq '' -or $Guid -eq '') {
         throw 'A policy identifier cannot be empty.'
     }
     if ($Guid) {
@@ -59,12 +59,14 @@ Resolve the backup directory against the current PowerShell location.
 function Resolve-PolicyBackupPath {
     param($Path)
 
-    if (-not (Test-Path -LiteralPath $Path -PathType Container -ErrorAction Stop)) {
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    }
+    catch [System.Management.Automation.ItemNotFoundException] {
         throw "Backup directory '$Path' does not exist."
     }
-    $resolved = Resolve-Path -LiteralPath $Path -ErrorAction Stop
-    if ($resolved.Provider.Name -ne 'FileSystem') { throw "Backup directory '$Path' must be a file system path." }
-    $resolved.ProviderPath
+    if ($item -isnot [System.IO.DirectoryInfo]) { throw "Backup path '$Path' must be a file system directory." }
+    $item.FullName
 }
 
 <#
@@ -74,6 +76,9 @@ Read backup metadata without contacting the original domain.
 function Get-PolicyBackup {
     param($Path, $BackupId, $Name, $Guid, [switch]$RequireMatch)
 
+    if ($Name -eq '' -or $Guid -eq '' -or $BackupId -eq '') {
+        throw 'A backup filter cannot be empty.'
+    }
     if ($Guid) { $Guid = [guid]$Guid }
     if ($null -ne $BackupId) { $BackupId = [guid]$BackupId }
     $directory = [Microsoft.GroupPolicy.BackupDirectory]::new($Path, 'Gpo')
@@ -176,7 +181,7 @@ function Get-PolicyProperty {
 Export-ModuleMember -Function @(
     'Initialize-GroupPolicy'
     'Resolve-PolicyBackupPath'
-    'Get-AnsiblePolicy'
+    'Get-PolicyObject'
     'Get-PolicyBackup'
     'Get-PolicyValue'
     'Get-PolicyPermission'

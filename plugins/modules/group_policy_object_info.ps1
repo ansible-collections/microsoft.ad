@@ -32,7 +32,7 @@ $identity = if ($p.guid) { $p.guid } elseif ($p.name) { $p.name } else { 'all' }
 try {
     $connection = Initialize-GroupPolicy $p.domain_server
     $module.Result.group_policy_objects = @(
-        foreach ($policy in Get-AnsiblePolicy $connection $p.name $p.guid) {
+        foreach ($policy in Get-PolicyObject $connection $p.name $p.guid) {
             $identity = $policy.Id.ToString()
             $item = Get-PolicyProperty $policy
             $item.guid = $policy.Id.ToString()

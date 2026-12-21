@@ -14,7 +14,9 @@ DOCUMENTATION:
       type: bool
       default: false
     registry_values:
-      description: The requested registry policy values.
+      description:
+        - The registry policy values to retrieve.
+        - The result omits values that have no policy setting.
       type: list
       elements: dict
       suboptions:
@@ -146,7 +148,7 @@ RETURN:
             type: bool
             returned: always
       registry_values:
-        description: The requested registry policy values.
+        description: The requested registry values that have a policy setting.
         type: list
         returned: when requested
         elements: dict

@@ -60,8 +60,11 @@ catch {
 }
 
 try {
-    $gpo = Get-AnsiblePolicy $gpParams $name $guid
-    if (-not $gpo) { throw "No GPO matches '$name$guid'." }
+    $gpo = Get-PolicyObject $gpParams $name $guid
+    if (-not $gpo) {
+        $identity = if ($guid) { $guid } else { $name }
+        throw "No GPO matches '$identity'."
+    }
 }
 catch {
     $module.FailJson("Failed to find GPO: $_", $_)

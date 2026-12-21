@@ -31,12 +31,12 @@ $identity = if ($p.guid) { $p.guid } else { $p.name }
 $operation = if ($p.action -eq 'restore') { "restore GPO '$identity' from backup '$($p.backup_id)'" } else { "back up GPO '$identity'" }
 try {
     $connection = Initialize-GroupPolicy $p.domain_server
-    $policy = Get-AnsiblePolicy $connection $p.name $p.guid
+    $policy = Get-PolicyObject $connection $p.name $p.guid
     if (-not $policy) { throw 'The specified GPO does not exist.' }
     $module.Result.guid = $policy.Id.ToString()
     $path = Resolve-PolicyBackupPath $p.path
     if ($p.action -eq 'backup') {
-        if ($p.backup_id) { throw 'backup_id is only valid for restore.' }
+        if ($null -ne $p.backup_id) { throw 'backup_id is only valid for restore.' }
         if ($module.CheckMode) {
             $module.Result.backup_id = [guid]::Empty.Guid
         }
@@ -49,7 +49,7 @@ try {
         }
     }
     else {
-        if ($p.comment) { throw 'comment is only valid for backup.' }
+        if ($null -ne $p.comment) { throw 'comment is only valid for backup.' }
         if (-not $p.backup_id) { throw 'Restore requires a nonempty backup_id.' }
         $backup = Get-PolicyBackup $path $p.backup_id -RequireMatch
         if (-not $backup -or $backup.guid -ne $policy.Id.ToString() -or $backup.domain_name -ne $policy.DomainName) {

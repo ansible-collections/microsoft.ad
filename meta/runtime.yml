@@ -8,6 +8,11 @@ action_groups:
     - ou
     - service_account
     - user
+  group_policy:
+    - gpo_backup
+    - gpo_link
+    - group_policy_object
+    - group_policy_object_info
 plugin_routing:
   modules:
     gpo:
@@ -19,5 +24,4 @@ plugin_routing:
         # typically done for deprecations.
         # Once this is removed, also remove the tests/sanity/ignore-*.txt entry for this file.
         warning_text: >-
-          Use microsoft.ad.gpo_link instead. This deprecation is for the alias microsoft.ad.gpo and
-          will be removed a future release or when a module for managing GPOs is created.
+          Use microsoft.ad.gpo_link instead. The microsoft.ad.gpo alias will be removed in a future release.

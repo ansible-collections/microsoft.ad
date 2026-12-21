@@ -42,6 +42,7 @@ DOCUMENTATION:
         - Lower numbers have higher precedence.
       type: int
   seealso:
+    - module: microsoft.ad.group_policy_object
     - module: microsoft.ad.ou
     - module: microsoft.ad.object_info
   extends_documentation_fragment:

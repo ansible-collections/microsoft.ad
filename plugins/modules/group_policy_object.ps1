@@ -82,7 +82,7 @@ try {
     if ($p.state -eq 'absent' -and ($null -ne $p.description -or $p.status -or $p.registry_values -or $p.permissions)) {
         throw 'Do not specify settings or permissions when deleting a GPO.'
     }
-    $policy = Get-AnsiblePolicy $connection $p.name $p.guid
+    $policy = Get-PolicyObject $connection $p.name $p.guid
     $operation = 'validate settings for'
     $before = @{}
     $after = @{}
@@ -107,7 +107,7 @@ try {
     }
 
     if ($p.guid -and -not $policy) { throw 'Cannot create a GPO with a specified GUID.' }
-    if ($policy -and $p.name -and $p.name -ne $before.name -and (Get-AnsiblePolicy $connection $p.name)) {
+    if ($policy -and $p.name -and $p.name -ne $before.name -and (Get-PolicyObject $connection $p.name)) {
         throw "Another GPO already has the name '$($p.name)'."
     }
     $statuses = @{

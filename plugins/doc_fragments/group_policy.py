@@ -40,8 +40,13 @@ options:
 """
 
     SERVER = r"""
+notes:
+  - The module uses the credentials of the account that runs it.
+  - If the Windows host must authenticate to a remote domain controller, use Kerberos delegation, CredSSP, or C(become).
 options:
   domain_server:
-    description: The fully qualified name of the domain controller. Windows selects the controller by default.
+    description:
+      - The fully qualified name of the domain controller. Windows selects the controller by default.
+      - You can set this option in C(module_defaults) for C(group/microsoft.ad.group_policy).
     type: str
 """
