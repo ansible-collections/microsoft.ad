@@ -215,6 +215,98 @@ Function Compare-AnsibleADAttribute {
     }
 }
 
+Function Set-AnsibleADSecurityDescriptor {
+    <#
+    .SYNOPSIS
+    Update the requested sections of an existing AD object's security descriptor.
+
+    .PARAMETER Module
+    The Ansible module that reports changes and differences.
+
+    .PARAMETER ADParams
+    The server and credentials for the AD provider.
+
+    .PARAMETER DN
+    The distinguished name of the object.
+
+    .PARAMETER Requested
+    The security descriptor from attributes.set.nTSecurityDescriptor.
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [Ansible.Basic.AnsibleModule]
+        $Module,
+
+        [Parameter(Mandatory)]
+        [System.Collections.IDictionary]
+        $ADParams,
+
+        [Parameter(Mandatory)]
+        [string]
+        $DN,
+
+        [Parameter(Mandatory)]
+        [System.Security.AccessControl.RawSecurityDescriptor]
+        $Requested
+    )
+
+    $sections = [System.Security.AccessControl.AccessControlSections]::None
+    if ($Requested.Owner) { $sections = $sections -bor 'Owner' }
+    if ($Requested.Group) { $sections = $sections -bor 'Group' }
+    if ($null -ne $Requested.DiscretionaryAcl) { $sections = $sections -bor 'Access' }
+    if ($null -ne $Requested.SystemAcl) { $sections = $sections -bor 'Audit' }
+
+    # AD calculates inherited entries and marks the ACLs as auto-inherited.
+    $getExplicitSddl = {
+        param ($Descriptor)
+
+        foreach ($acl in $Descriptor.DiscretionaryAcl, $Descriptor.SystemAcl) {
+            for ($i = $acl.Count - 1; $i -ge 0; $i--) {
+                if ($acl[$i].IsInherited) {
+                    $acl.RemoveAce($i)
+                }
+            }
+        }
+        $auto = [System.Security.AccessControl.ControlFlags]'DiscretionaryAclAutoInherited, SystemAclAutoInherited'
+        $Descriptor.SetFlags($Descriptor.ControlFlags -band (-bnot $auto))
+        $Descriptor.GetSddlForm($sections)
+    }
+
+    $drive = New-PSDrive -Name ([Guid]::NewGuid().ToString('N')) -PSProvider ActiveDirectory -Root $DN @ADParams -ErrorAction Stop
+    try {
+        # Get-Acl -LiteralPath cannot find the provider path //RootDSE/<DN>.
+        # Use the drive root so -Path never interprets characters in the DN as wildcards.
+        $path = "$($drive.Name):\"
+        $audit = $sections.HasFlag([System.Security.AccessControl.AccessControlSections]::Audit)
+        $acl = Get-Acl -Path $path -Audit:$audit -ErrorAction Stop
+        $current = [System.Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
+        $before = & $getExplicitSddl $current
+        $sddl = $Requested.GetSddlForm($sections)
+        $after = & $getExplicitSddl $Requested
+        $Module.Diff.before.attributes.nTSecurityDescriptor = @($before)
+        $Module.Diff.after.attributes.nTSecurityDescriptor = @($after)
+        if ($before -cne $after) {
+            if ($Module.CheckMode) {
+                $Module.Result.changed = $true
+                return
+            }
+
+            $acl.SetSecurityDescriptorSddlForm($sddl, $sections)
+            Set-Acl -Path $path -AclObject $acl -ErrorAction Stop
+            $Module.Result.changed = $true
+            $saved = Get-Acl -Path $path -Audit:$audit -ErrorAction Stop
+            $actual = [System.Security.AccessControl.RawSecurityDescriptor]::new($saved.GetSecurityDescriptorBinaryForm(), 0)
+            if ((& $getExplicitSddl $actual) -cne $after) {
+                throw "Active Directory did not save the requested nTSecurityDescriptor on '$DN'"
+            }
+        }
+    }
+    finally {
+        Remove-PSDrive -Name $drive.Name
+    }
+}
+
 Function Update-AnsibleADSetADObjectParam {
     <#
     .SYNOPSIS
@@ -1116,7 +1208,7 @@ Function Invoke-AnsibleADObject {
         $module.Params.attributes.add.Keys
         $module.Params.attributes.remove.Keys
         $module.Params.attributes.set.Keys
-    ) | Where-Object { $_ }
+    ) | Where-Object { $_ -and $_ -ne 'nTSecurityDescriptor' }
 
     $namePrefix = 'CN'
     if ($ModuleNoun -eq 'ADOrganizationalUnit' -or $Module.Params.type -eq 'organizationalUnit') {
@@ -1205,6 +1297,39 @@ Function Invoke-AnsibleADObject {
         $attributes = $module.Params.attributes
         $objectDN = $null
         $objectGuid = $null
+
+        # Set-ADObject -Replace can silently ignore nTSecurityDescriptor updates.
+        # https://github.com/ansible-collections/microsoft.ad/issues/262
+        $requestedSD = $null
+        if ('nTSecurityDescriptor' -in $attributes.add.Keys -or 'nTSecurityDescriptor' -in $attributes.remove.Keys) {
+            $module.FailJson("Use attributes.set for the single-valued attribute 'nTSecurityDescriptor'")
+        }
+        if ('nTSecurityDescriptor' -in $attributes.set.Keys) {
+            $descriptor = @($attributes.set.nTSecurityDescriptor)
+            if (
+                $descriptor.Count -ne 1 -or
+                $descriptor[0] -isnot [System.Collections.IDictionary] -or
+                $descriptor[0].type -isnot [string] -or
+                $descriptor[0].type -ne 'security_descriptor'
+            ) {
+                $module.FailJson("Attribute 'nTSecurityDescriptor' requires a single 'security_descriptor' entry")
+            }
+            if ($descriptor[0].Keys.Count -ne 2 -or 'value' -notin $descriptor[0].Keys) {
+                $module.FailJson("Attribute 'nTSecurityDescriptor' entry must contain only the 'type' and 'value' keys")
+            }
+            if ($descriptor[0].value -isnot [string] -or [string]::IsNullOrWhiteSpace($descriptor[0].value)) {
+                $module.FailJson("Invalid nTSecurityDescriptor SDDL: expected a non-empty string")
+            }
+            if ($adObject) {
+                try {
+                    $requestedSD = [System.Security.AccessControl.RawSecurityDescriptor]::new($descriptor[0].value)
+                }
+                catch {
+                    $module.FailJson("Invalid nTSecurityDescriptor SDDL: $_", $_)
+                }
+                $null = $attributes.set.Remove('nTSecurityDescriptor')
+            }
+        }
 
         if (-not $adObject) {
             $adName = if ($module.Params.name) {
@@ -1538,6 +1663,15 @@ Function Invoke-AnsibleADObject {
             }
             else {
                 $objectDN = "$namePrefix=$($objectName -replace ',', '\,'),$objectPath"
+            }
+
+            if ($requestedSD) {
+                try {
+                    Set-AnsibleADSecurityDescriptor -Module $module -ADParams $adParams -DN $adObject.DistinguishedName -Requested $requestedSD
+                }
+                catch {
+                    $module.FailJson("Failed to set nTSecurityDescriptor: $_", $_)
+                }
             }
         }
 

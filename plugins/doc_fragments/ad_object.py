@@ -32,6 +32,10 @@ options:
       UTC.
     - The C(security_descriptor) type has a value that is the Security
       Descriptor SDDL string used for the C(nTSecurityDescriptor) attribute.
+    - For C(nTSecurityDescriptor), use I(attributes.set) with one C(security_descriptor) entry.
+      This attribute does not support I(attributes.add) or I(attributes.remove).
+    - On existing objects, the module uses C(Set-Acl) to update only the sections in the SDDL string.
+      To read or write the audit section (C(S:)), the account needs C(SeSecurityPrivilege).
     - The C(raw) type is the int, string, or boolean value to set.
     - String attribute values are compared using a case sensitive match on the
       AD object being managed.
