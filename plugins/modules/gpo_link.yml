@@ -66,6 +66,11 @@ EXAMPLES: |
       target: 'OU=Servers,DC=contoso,DC=com'
       state: present
 
+  - name: Link a GPO to a site
+    microsoft.ad.gpo_link:
+      name: Security_Hardening_Policy
+      target: 'CN=London,CN=Sites,CN=Configuration,DC=contoso,DC=com'
+
   - name: Link a GPO by GUID and enforce it
     microsoft.ad.gpo_link:
       guid: 5990264b-7000-482d-a2f0-c43eb26aa956
