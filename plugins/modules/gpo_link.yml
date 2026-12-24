@@ -11,18 +11,6 @@ DOCUMENTATION:
     - Uses the GroupPolicy PowerShell module cmdlets C(New-GPLink),
       C(Set-GPLink), C(Remove-GPLink), and C(Get-GPInheritance).
   options:
-    name:
-      description:
-        - The display name of the GPO to link.
-        - Mutually exclusive with O(guid).
-        - One of O(name) or O(guid) must be provided.
-      type: str
-    guid:
-      description:
-        - The GUID of the GPO to link.
-        - Mutually exclusive with O(name).
-        - One of O(name) or O(guid) must be provided.
-      type: str
     target:
       description:
         - The distinguished name of the container (OU, domain, or site) to
@@ -33,6 +21,7 @@ DOCUMENTATION:
     state:
       description:
         - Whether the GPO link should be present or absent on the target.
+        - This option does not create or delete the GPO itself.
       type: str
       default: present
       choices: [present, absent]
@@ -52,27 +41,16 @@ DOCUMENTATION:
         - The link order (1-based) for the GPO on the target container.
         - Lower numbers have higher precedence.
       type: int
-    domain_server:
-      description:
-        - The FQDN of the domain controller to target for all operations.
-        - When not specified, the module uses the default domain controller
-          discovery.
-      type: str
-
-  notes:
-    - This module must be run on a Windows host with the C(GroupPolicy)
-      PowerShell module installed (available on domain controllers or via
-      RSAT).
-    - The GPO identified by O(name) or O(guid) must already exist. This
-      module does not create or delete GPOs, only their links.
   seealso:
+    - module: microsoft.ad.group_policy_object
     - module: microsoft.ad.ou
     - module: microsoft.ad.object_info
   extends_documentation_fragment:
+    - microsoft.ad.group_policy
+    - microsoft.ad.group_policy.existing
+    - microsoft.ad.group_policy.server
     - ansible.builtin.action_common_attributes
   attributes:
-    check_mode:
-      support: full
     diff_mode:
       support: full
     platform:

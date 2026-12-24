@@ -1,0 +1,175 @@
+# Copyright (c) 2026 Ansible Project
+# GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+
+DOCUMENTATION:
+  module: group_policy_object_info
+  short_description: Gather information about Group Policy Objects
+  version_added: 1.13.0
+  description:
+    - Gather information about Group Policy Objects (GPOs).
+    - Omit both O(name) and O(guid) to retrieve all policies.
+  options:
+    include_permissions:
+      description: Return the permissions for each GPO.
+      type: bool
+      default: false
+    registry_values:
+      description:
+        - The registry policy values to retrieve.
+        - The result omits values that have no policy setting.
+      type: list
+      elements: dict
+      suboptions:
+        key:
+          description: The registry key with the C(HKLM) or C(HKCU) prefix.
+          type: str
+          required: true
+        value_name:
+          description: The name of the registry value.
+          type: str
+          required: true
+  extends_documentation_fragment:
+    - microsoft.ad.group_policy
+    - microsoft.ad.group_policy.filters
+    - microsoft.ad.group_policy.server
+    - ansible.builtin.action_common_attributes
+  attributes:
+    diff_mode:
+      support: none
+    platform:
+      platforms:
+        - windows
+  seealso:
+    - module: microsoft.ad.gpo_backup_info
+    - module: microsoft.ad.gpo_backup
+    - module: microsoft.ad.group_policy_object
+  author:
+    - Ron Gershburg (@rgershbu)
+
+EXAMPLES: |
+  - name: Gather information about Group Policy Objects
+    microsoft.ad.group_policy_object_info:
+      name: Workstations
+      include_permissions: true
+
+RETURN:
+  group_policy_objects:
+    description: The matching GPOs.
+    type: list
+    returned: always
+    elements: dict
+    contains:
+      name:
+        description: The display name of the GPO.
+        type: str
+        returned: always
+      guid:
+        description: The unique identifier of the GPO.
+        type: str
+        returned: always
+      description:
+        description: The GPO comment.
+        type: str
+        returned: always
+      status:
+        description: The current policy status.
+        type: str
+        returned: always
+      domain_name:
+        description: The DNS name of the original domain.
+        type: str
+        returned: always
+      owner:
+        description: The owner of the GPO.
+        type: str
+        returned: always
+      creation_time:
+        description: The creation time in UTC.
+        type: str
+        returned: always
+      modification_time:
+        description: The last modification time in UTC.
+        type: str
+        returned: always
+      user_version:
+        description: The directory and SYSVOL versions of the user settings.
+        type: dict
+        returned: always
+        contains:
+          directory:
+            description: The version in Active Directory.
+            type: int
+            returned: always
+          sysvol:
+            description: The version in SYSVOL.
+            type: int
+            returned: always
+      computer_version:
+        description: The directory and SYSVOL versions of the computer settings.
+        type: dict
+        returned: always
+        contains:
+          directory:
+            description: The version in Active Directory.
+            type: int
+            returned: always
+          sysvol:
+            description: The version in SYSVOL.
+            type: int
+            returned: always
+      permissions:
+        description: The permissions that the GPO grants to trustees.
+        type: list
+        returned: when requested
+        elements: dict
+        contains:
+          name:
+            description: The account name of the trustee.
+            type: str
+            returned: always
+          type:
+            description: The type of the trustee.
+            type: str
+            returned: always
+          level:
+            description: The permission level.
+            type: str
+            returned: always
+          sid:
+            description: The security identifier of the trustee.
+            type: str
+            returned: always
+          denied:
+            description: Whether the policy denies this permission to the trustee.
+            type: bool
+            returned: always
+          inherited:
+            description: Whether the trustee inherits this permission.
+            type: bool
+            returned: always
+      registry_values:
+        description: The requested registry values that have a policy setting.
+        type: list
+        returned: when requested
+        elements: dict
+        contains:
+          key:
+            description: The registry key with the C(HKLM) or C(HKCU) prefix.
+            type: str
+            returned: always
+          value_name:
+            description: The name of the registry value.
+            type: str
+            returned: always
+          value:
+            description: The registry data.
+            type: raw
+            returned: always
+          type:
+            description: The registry data type.
+            type: str
+            returned: always
+          policy_state:
+            description: The action that the policy applies to the value.
+            type: str
+            returned: always

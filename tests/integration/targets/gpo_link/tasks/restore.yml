@@ -1,0 +1,52 @@
+---
+- name: Reject a backup from another GPO
+  microsoft.ad.gpo_backup:
+    guid: "{{ _other.guid }}"
+    action: restore
+    path: "{{ _directory.path }}"
+    backup_id: "{{ _first.backup_id }}"
+  register: _mismatch
+  failed_when: "'does not match' not in _mismatch.msg | default('')"
+
+- name: Preview restoration
+  microsoft.ad.gpo_backup:
+    guid: "{{ test_gpo_guid }}"
+    action: restore
+    path: "{{ _directory.path }}"
+    backup_id: "{{ _first.backup_id }}"
+  check_mode: true
+  register: _preview
+
+- name: Read the value after the preview
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      {{ import_group_policy }}
+      $Ansible.Changed = $false
+      $Ansible.Result = (Get-GPRegistryValue -Guid '{{ test_gpo_guid }}' -Key 'HKLM\Software\Policies\AnsibleTest' -ValueName Number).Value
+  register: _before
+
+- name: Restore the original policy
+  microsoft.ad.gpo_backup:
+    guid: "{{ test_gpo_guid }}"
+    action: restore
+    path: "{{ _directory.path }}"
+    backup_id: "{{ _first.backup_id }}"
+  register: _restored
+
+- name: Read the restored value
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      {{ import_group_policy }}
+      $Ansible.Changed = $false
+      $Ansible.Result = (Get-GPRegistryValue -Guid '{{ test_gpo_guid }}' -Key 'HKLM\Software\Policies\AnsibleTest' -ValueName Number).Value
+  register: _after
+
+- name: Verify the restored version
+  ansible.builtin.assert:
+    that:
+      - _preview is changed
+      - _before.result == 2
+      - _restored is changed
+      - _after.result == 1

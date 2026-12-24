@@ -1,0 +1,49 @@
+---
+- name: Preview backup
+  microsoft.ad.gpo_backup:
+    guid: "{{ test_gpo_guid }}"
+    path: "{{ _directory.path }}"
+    action: backup
+  check_mode: true
+  register: _preview
+
+- name: Read empty directory
+  microsoft.ad.gpo_backup_info:
+    path: "{{ _directory.path }}"
+  register: _empty
+
+- name: Back up the first version
+  microsoft.ad.gpo_backup:
+    guid: "{{ test_gpo_guid }}"
+    path: "{{ _directory.path }}"
+    action: backup
+    comment: Original
+  register: _first
+
+- name: Change the registry value
+  microsoft.ad.group_policy_object:
+    guid: "{{ test_gpo_guid }}"
+    registry_values:
+      - key: 'HKLM\Software\Policies\AnsibleTest'
+        value_name: Number
+        type: dword
+        value: 2
+  register: _change
+
+- name: Back up the second version
+  microsoft.ad.gpo_backup:
+    name: "{{ gpo_name }}-renamed"
+    path: "{{ _directory.path }}"
+    action: backup
+  register: _second
+
+- name: Verify backup results
+  ansible.builtin.assert:
+    that:
+      - _preview is changed
+      - _preview.backup_id == '00000000-0000-0000-0000-000000000000'
+      - _empty.backups == []
+      - _first is changed
+      - _change is changed
+      - _second is changed
+      - _first.backup_id != _second.backup_id

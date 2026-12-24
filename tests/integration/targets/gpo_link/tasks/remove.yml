@@ -1,0 +1,50 @@
+---
+- name: Remove a registry setting
+  microsoft.ad.group_policy_object: &remove_setting
+    guid: "{{ test_gpo_guid }}"
+    registry_values:
+      - key: 'HKLM\Software\Policies\AnsibleTest'
+        value_name: Number
+        state: absent
+  register: _unset
+
+- name: Repeat registry removal
+  microsoft.ad.group_policy_object: *remove_setting
+  register: _unset_again
+
+- name: Check the other setting
+  microsoft.ad.group_policy_object_info:
+    guid: "{{ test_gpo_guid }}"
+    registry_values:
+      - key: 'HKCU\Software\Policies\AnsibleTest'
+        value_name: Text
+  register: _retained
+
+- name: Preview policy deletion
+  microsoft.ad.group_policy_object:
+    guid: "{{ test_gpo_guid }}"
+    state: absent
+  check_mode: true
+  register: _delete_preview
+
+- name: Delete the GPO
+  microsoft.ad.group_policy_object:
+    guid: "{{ test_gpo_guid }}"
+    state: absent
+  register: _deleted
+
+- name: Repeat policy deletion
+  microsoft.ad.group_policy_object:
+    guid: "{{ test_gpo_guid }}"
+    state: absent
+  register: _delete_again
+
+- name: Verify removal
+  ansible.builtin.assert:
+    that:
+      - _unset is changed
+      - _unset_again is not changed
+      - _retained.group_policy_objects[0].registry_values[0].value == 'Test'
+      - _delete_preview is changed
+      - _deleted is changed
+      - _delete_again is not changed

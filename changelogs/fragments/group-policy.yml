@@ -1,0 +1,4 @@
+minor_changes:
+  - >-
+    Added the ``group/microsoft.ad.group_policy`` action group to set ``domain_server``
+    with ``module_defaults`` for GPO management, queries, links, and backups.

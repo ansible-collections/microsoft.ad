@@ -1,0 +1,77 @@
+---
+- name: Query the renamed GPO
+  microsoft.ad.group_policy_object_info:
+    name: "{{ gpo_name }}-renamed"
+    include_permissions: true
+    registry_values:
+      - key: 'HKLM\Software\Policies\AnsibleTest'
+        value_name: Number
+  check_mode: true
+  register: _details
+
+- name: Retrieve all policies
+  microsoft.ad.group_policy_object_info:
+  register: _all
+
+- name: Verify policy information
+  ansible.builtin.assert:
+    that:
+      - _details is not changed
+      - _all is not changed
+      - test_gpo_guid in _all.group_policy_objects | map(attribute='guid')
+      - _details.group_policy_objects | length == 1
+      - policy.guid == test_gpo_guid
+      - policy.description == 'Test policy'
+      - policy.permissions | selectattr('name', 'equalto', gpo_name) | map(attribute='denied') | list == [false]
+      - policy.status == 'all_enabled'
+      - policy.registry_values[0].value == 1
+      - policy.permissions | selectattr('name', 'equalto', gpo_name) | map(attribute='level') | list == ['edit']
+  vars:
+    policy: "{{ _details.group_policy_objects[0] }}"
+
+- name: Downgrade the test grant
+  microsoft.ad.group_policy_object:
+    guid: "{{ test_gpo_guid }}"
+    permissions:
+      - name: "{{ gpo_name }}"
+        type: group
+        level: read
+  register: _downgrade
+
+- name: Remove the test grant
+  microsoft.ad.group_policy_object:
+    guid: "{{ test_gpo_guid }}"
+    permissions:
+      - name: "{{ gpo_name }}"
+        type: group
+        level: none
+  register: _revoke
+
+- name: Repeat grant removal
+  microsoft.ad.group_policy_object:
+    guid: "{{ test_gpo_guid }}"
+    permissions:
+      - name: "{{ gpo_name }}"
+        type: group
+        level: none
+  register: _repeat_revoke
+
+- name: Verify permission transitions
+  ansible.builtin.assert:
+    that:
+      - _downgrade is changed
+      - _revoke is changed
+      - _repeat_revoke is not changed
+
+- name: Reject conflicting lookup filters
+  microsoft.ad.group_policy_object_info:
+    name: "{{ gpo_name }}-renamed"
+    guid: "{{ test_gpo_guid }}"
+  register: _invalid_lookup
+  failed_when: "'mutually exclusive' not in _invalid_lookup.msg | default('')"
+
+- name: Reject an invalid policy identifier
+  microsoft.ad.group_policy_object_info:
+    guid: invalid
+  register: _invalid_guid
+  failed_when: "'Failed to read GPO' not in _invalid_guid.msg | default('')"

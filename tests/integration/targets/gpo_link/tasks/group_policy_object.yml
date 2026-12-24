@@ -1,0 +1,106 @@
+---
+- name: Change each policy section status
+  microsoft.ad.group_policy_object:
+    guid: "{{ test_gpo_guid }}"
+    status: "{{ item }}"
+  loop: [user_disabled, computer_disabled, all_disabled, all_enabled]
+  register: _status
+
+- name: Preview policy configuration
+  microsoft.ad.group_policy_object: &policy_settings
+    guid: "{{ test_gpo_guid }}"
+    name: "{{ gpo_name }}-renamed"
+    description: Test policy
+    permissions:
+      - name: "{{ gpo_name }}"
+        type: group
+        level: edit
+    registry_values:
+      - key: 'HKLM\Software\Policies\AnsibleTest'
+        value_name: Number
+        type: dword
+        value: 1
+      - key: 'HKCU\Software\Policies\AnsibleTest'
+        value_name: Text
+        type: string
+        value: Test
+      - key: 'HKCU\Software\Policies\AnsibleTest'
+        value_name: Paths
+        type: multistring
+        value: [one, two]
+      - key: 'HKCU\Software\Policies\AnsibleTest'
+        value_name: Data
+        type: binary
+        value: [0, 1, 255]
+      - key: 'HKCU\Software\Policies\AnsibleTest'
+        value_name: Long
+        type: qword
+        value: 4294967296
+      - key: 'HKCU\Software\Policies\AnsibleTest'
+        value_name: Expand
+        type: expandstring
+        value: '%TEMP%'
+  check_mode: true
+  diff: true
+  register: _preview_update
+
+- name: Apply policy configuration
+  microsoft.ad.group_policy_object: *policy_settings
+  register: _apply_update
+
+- name: Repeat policy configuration
+  microsoft.ad.group_policy_object: *policy_settings
+  register: _repeat_update
+
+- name: Verify configuration
+  ansible.builtin.assert:
+    that:
+      - _status.results | selectattr('changed') | list | length == 4
+      - _preview_update is changed
+      - _preview_update.diff.before.name == gpo_name
+      - _preview_update.diff.before.registry_values[0].state == 'absent'
+      - _preview_update.diff.after.registry_values[0].value_name == 'Number'
+      - _preview_update.diff.before.permissions[0].level == 'none'
+      - _preview_update.diff.after.permissions[0].type == 'group'
+      - _apply_update is changed
+      - _repeat_update is not changed
+
+- name: Reject an invalid registry hive
+  microsoft.ad.group_policy_object:
+    guid: "{{ test_gpo_guid }}"
+    registry_values:
+      - key: 'HKCR\Invalid'
+        value_name: Invalid
+        state: absent
+  register: _bad_key
+  failed_when: "'Invalid or duplicate registry value' not in _bad_key.msg | default('')"
+
+- name: Read the registry policy directly through GroupPolicy
+  ansible.windows.win_powershell:
+    error_action: stop
+    parameters:
+      Guid: "{{ test_gpo_guid }}"
+    script: |
+      param([guid]$Guid)
+      {{ import_group_policy }}
+      $Ansible.Changed = $false
+      $Ansible.Result = @{}
+      foreach ($name in 'Number', 'Text', 'Paths', 'Data', 'Long', 'Expand') {
+          $hive = if ($name -eq 'Number') { 'HKLM' } else { 'HKCU' }
+          $item = Get-GPRegistryValue -Guid $Guid -Key "$hive\Software\Policies\AnsibleTest" -ValueName $name
+          $data = $item.Value
+          if ($data -is [string]) { $data = $data.TrimEnd([char]0) }
+          if ($data -is [byte[]]) { $data = [int[]]$data }
+          $Ansible.Result[$name] = @($item.Type.ToString(), $data)
+      }
+  register: _raw
+
+- name: Verify native registry types and data
+  ansible.builtin.assert:
+    that:
+      - _raw.result.Number == ['DWord', 1]
+      - _raw.result.Text == ['String', 'Test']
+      - _raw.result.Paths == ['MultiString', ['one', 'two']]
+      - _raw.result.Data == ['Binary', [0, 1, 255]]
+      - _raw.result.Long == ['QWord', 4294967296]
+      - _raw.result.Expand == ['ExpandString', '%TEMP%']

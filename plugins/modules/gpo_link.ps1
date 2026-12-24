@@ -4,6 +4,7 @@
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
 #AnsibleRequires -CSharpUtil Ansible.Basic
+#AnsibleRequires -PowerShell ..module_utils._GroupPolicy
 
 $spec = @{
     options = @{
@@ -51,29 +52,18 @@ $guid = $module.Params.guid
 $target = $module.Params.target
 $state = $module.Params.state
 
-$gpParams = @{}
-if ($module.Params.domain_server) {
-    $gpParams.Server = $module.Params.domain_server
-}
-
-$importParams = @{ Name = 'GroupPolicy'; ErrorAction = 'Stop' }
-if ($PSVersionTable.PSVersion -ge [version]'6.0') {
-    $importParams.SkipEditionCheck = $true
-}
 try {
-    Import-Module @importParams
+    $gpParams = Initialize-GroupPolicy $module.Params.domain_server
 }
 catch {
     $module.FailJson("Failed to import GroupPolicy module: $_", $_)
 }
 
-# Resolve the GPO to get both Name and GUID
 try {
-    if ($guid) {
-        $gpo = Get-GPO @gpParams -Guid $guid -ErrorAction Stop
-    }
-    else {
-        $gpo = Get-GPO @gpParams -Name $name -ErrorAction Stop
+    $gpo = Get-PolicyObject $gpParams $name $guid
+    if (-not $gpo) {
+        $identity = if ($guid) { $guid } else { $name }
+        throw "No GPO matches '$identity'."
     }
 }
 catch {
@@ -81,7 +71,7 @@ catch {
 }
 
 try {
-    $inheritance = Get-GPInheritance @gpParams -Target $target -ErrorAction Stop
+    $inheritance = Get-GPInheritance @gpParams -Target $target
 }
 catch {
     $module.FailJson("Failed to read GP links on target '$target': $_", $_)
@@ -142,7 +132,7 @@ if ($state -eq 'present') {
             $module.Result.changed = $true
             try {
                 Set-GPLink @gpParams -Guid $gpo.Id -Target $target @setParams `
-                    -WhatIf:$module.CheckMode -Confirm:$false -ErrorAction Stop | Out-Null
+                    -WhatIf:$module.CheckMode -Confirm:$false | Out-Null
             }
             catch {
                 $module.FailJson("Failed to update GPO link: $_", $_)
@@ -175,7 +165,7 @@ if ($state -eq 'present') {
 
         try {
             New-GPLink @gpParams -Guid $gpo.Id -Target $target @newParams `
-                -WhatIf:$module.CheckMode -Confirm:$false -ErrorAction Stop | Out-Null
+                -WhatIf:$module.CheckMode -Confirm:$false | Out-Null
         }
         catch {
             $module.FailJson("Failed to create GPO link: $_", $_)
@@ -199,7 +189,7 @@ else {
 
         try {
             Remove-GPLink @gpParams -Guid $gpo.Id -Target $target `
-                -WhatIf:$module.CheckMode -Confirm:$false -ErrorAction Stop | Out-Null
+                -WhatIf:$module.CheckMode -Confirm:$false | Out-Null
         }
         catch {
             $module.FailJson("Failed to remove GPO link: $_", $_)
