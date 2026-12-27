@@ -53,3 +53,9 @@
   become: yes
   become_method: runas
   become_user: SYSTEM
+
+- name: Set up the Azure test account only in a new forest
+  ansible.builtin.include_tasks: ci_account.yml
+  when:
+  - domain_res is changed
+  - setup_domain_ci_account

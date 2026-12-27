@@ -1,2 +1,5 @@
-domain_realm: ansible.test
+setup_domain_ci_account: >-
+  {{ lookup('ansible.builtin.env', 'ANSIBLE_TEST_CI') == 'azp' and ansible_user | default('') | lower == 'ansible' }}
+# SSH needs a distinct NetBIOS domain name to reconnect after promotion.
+domain_realm: "{{ 'ad.test' if setup_domain_ci_account and ansible_connection == 'ssh' else 'ansible.test' }}"
 domain_password: Password123!
