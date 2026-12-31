@@ -330,6 +330,11 @@ see <a class="reference internal" href="#ansible-collections-microsoft-ad-gpo-li
 <span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="s">'OU=Servers,DC=contoso,DC=com'</span>
 <span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">present</span>
 
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Link a GPO to a site</span>
+<span class="w">  </span><span class="nt">microsoft.ad.gpo_link</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Security_Hardening_Policy</span>
+<span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w"> </span><span class="s">'CN=London,CN=Sites,CN=Configuration,DC=contoso,DC=com'</span>
+
 <span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Link a GPO by GUID and enforce it</span>
 <span class="w">  </span><span class="nt">microsoft.ad.gpo_link</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">guid</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5990264b-7000-482d-a2f0-c43eb26aa956</span>
