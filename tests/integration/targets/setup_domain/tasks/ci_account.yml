@@ -8,19 +8,30 @@
   become: true
   become_method: runas
   become_user: SYSTEM
+  register: _ci_user
+
+- name: Check the group memberships in Active Directory before refreshing the session
+  microsoft.ad.object_info:
+    identity: '{{ _ci_user.distinguished_name }}'
+    properties:
+    - memberOf
+  register: _ci_membership
+  vars:
+    users_dn: "CN=Users,{{ setup_domain_info.output[0].defaultNamingContext }}"
+    memberships: "{{ _ci_membership.objects[0].memberOf | default([], true) }}"
+  until:
+  - "('CN=Domain Admins,' ~ users_dn) in memberships"
+  - "('CN=Enterprise Admins,' ~ users_dn) in memberships"
+  retries: 6
+  delay: 5
+
+# A new SSH connection can still have the groups from before the membership change.
+- name: Restart the new domain controller for SSH and wait for Active Directory
+  ansible.windows.win_reboot:
+    test_command: Get-ADRootDSE -ErrorAction Stop | Out-Null
+  when:
+  - ansible_connection == 'ssh'
+  - _ci_user is changed
 
 - name: Reconnect to get a new access token
   ansible.builtin.meta: reset_connection
-
-- name: Read the access token for the CI account
-  ansible.windows.win_whoami:
-  register: _ci_account
-
-- name: Verify that both groups are enabled in the new session
-  ansible.builtin.assert:
-    that:
-    - _ci_account.account.account_name | lower == 'ansible'
-    - "'Domain Admins' in enabled_groups"
-    - "'Enterprise Admins' in enabled_groups"
-  vars:
-    enabled_groups: "{{ _ci_account.groups | selectattr('attributes', 'contains', 'Enabled') | map(attribute='account_name') | list }}"

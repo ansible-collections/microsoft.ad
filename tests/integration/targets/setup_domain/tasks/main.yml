@@ -59,3 +59,19 @@
   when:
   - domain_res is changed
   - setup_domain_ci_account
+
+- name: Verify the Azure account permissions on each test run, including retries
+  when: setup_domain_ci_account
+  block:
+    - name: Read the access token for the CI account
+      ansible.windows.win_whoami:
+      register: _ci_account
+
+    - name: Verify that both groups are enabled in the new session
+      ansible.builtin.assert:
+        that:
+        - _ci_account.account.account_name | lower == 'ansible'
+        - "'Domain Admins' in enabled_groups"
+        - "'Enterprise Admins' in enabled_groups"
+      vars:
+        enabled_groups: "{{ _ci_account.groups | selectattr('attributes', 'contains', 'Enabled') | map(attribute='account_name') | list }}"
