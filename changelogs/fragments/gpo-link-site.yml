@@ -1,0 +1,2 @@
+bugfixes:
+  - gpo_link - Read existing Group Policy links on Active Directory sites so the module can create, update, and remove site links.

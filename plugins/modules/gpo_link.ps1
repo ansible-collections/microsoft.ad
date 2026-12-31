@@ -70,8 +70,53 @@ catch {
     $module.FailJson("Failed to find GPO: $_", $_)
 }
 
+function Get-SiteGPLink {
+    param (
+        [string]$Target,
+        [string]$Server,
+        [string]$DomainName
+    )
+
+    # GetSite requires the unescaped site name. ADSI handles escaped characters in the DN.
+    $path = New-Object -ComObject Pathname
+    $path.Set($Target, 4) # ADS_SETTYPE_DN
+    $path.EscapedMode = 4 # ADS_ESCAPEDMODE_OFF_EX
+    $path.SetDisplayType(2) # ADS_DISPLAY_VALUE_ONLY
+
+    $forest = [System.DirectoryServices.ActiveDirectory.Forest]::GetCurrentForest()
+    try {
+        $gpm = New-Object -ComObject GPMgmt.GPM
+        $sites = $gpm.GetSitesContainer($forest.Name, $DomainName, $Server, 0)
+        $site = $sites.GetSite($path.GetElement(0))
+        if ($site.Path -ne $Target) {
+            throw "The site path '$($site.Path)' does not match '$Target'."
+        }
+
+        # A site can link to GPOs with the same GUID in different domains.
+        foreach ($link in $site.GetGPOLinks()) {
+            if ($link.GPODomain -eq $DomainName) {
+                [PSCustomObject]@{
+                    GpoId = $link.GPOID
+                    Enabled = $link.Enabled
+                    Enforced = $link.Enforced
+                    Order = $link.SOMLinkOrder
+                }
+            }
+        }
+    }
+    finally {
+        $forest.Dispose()
+    }
+}
+
 try {
-    $inheritance = Get-GPInheritance @gpParams -Target $target
+    # Get-GPInheritance only supports domains and organizational units.
+    $links = if ($target -match '^CN=.+,CN=Sites,CN=Configuration,DC=') {
+        Get-SiteGPLink -Target $target -Server $module.Params.domain_server -DomainName $gpo.DomainName
+    }
+    else {
+        (Get-GPInheritance @gpParams -Target $target).GpoLinks
+    }
 }
 catch {
     $module.FailJson("Failed to read GP links on target '$target': $_", $_)
@@ -79,7 +124,7 @@ catch {
 
 $gpoIdHex = ("$($gpo.Id)" -replace '[^a-fA-F0-9]', '').ToLower()
 $existingLink = $null
-foreach ($link in @($inheritance.GpoLinks)) {
+foreach ($link in @($links)) {
     if ($null -eq $link -or $null -eq $link.GpoId) { continue }
     $linkIdHex = ("$($link.GpoId)" -replace '[^a-fA-F0-9]', '').ToLower()
     if ($linkIdHex -eq $gpoIdHex) {
